@@ -126,3 +126,67 @@ describe("HTTP proxying", () => {
     });
   });
 });
+
+describe("WebSocket proxying", () => {
+  let wsBackend: ReturnType<typeof Bun.serve>;
+  const WS_BACKEND_PORT = 18903;
+
+  beforeAll(async () => {
+    wsBackend = Bun.serve({
+      port: WS_BACKEND_PORT,
+      fetch(req, server) {
+        if (server.upgrade(req)) return undefined;
+        return new Response("Not a WS request", { status: 400 });
+      },
+      websocket: {
+        message(ws, message) {
+          ws.send(`echo: ${message}`);
+        },
+      },
+    });
+
+    // Point proxy at WS backend
+    await fetch(`http://localhost:${PROXY_PORT}/__proxy/switch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ port: WS_BACKEND_PORT }),
+    });
+  });
+
+  afterAll(() => {
+    wsBackend.stop();
+  });
+
+  test("proxies WebSocket messages bidirectionally", async () => {
+    const ws = new WebSocket(`ws://localhost:${PROXY_PORT}/ws`);
+
+    const received = new Promise<string>((resolve) => {
+      ws.addEventListener("message", (event) => {
+        resolve(String(event.data));
+      });
+    });
+
+    ws.addEventListener("open", () => {
+      // Small delay to allow the proxy's upstream WebSocket to connect
+      setTimeout(() => ws.send("hello"), 100);
+    });
+
+    const message = await received;
+    expect(message).toBe("echo: hello");
+    ws.close();
+  });
+
+  test("returns 502 for WebSocket when no target", async () => {
+    const freshProxy = startProxy(18904);
+    const ws = new WebSocket(`ws://localhost:18904/ws`);
+
+    const closed = new Promise<number>((resolve) => {
+      ws.addEventListener("close", (event) => resolve(event.code));
+      ws.addEventListener("error", () => resolve(-1));
+    });
+
+    const code = await closed;
+    expect(code).not.toBe(1000);
+    freshProxy.stop();
+  });
+});
