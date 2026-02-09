@@ -1,5 +1,8 @@
-import { test, expect, describe, beforeAll, afterAll } from "bun:test";
+import { test, expect, describe, beforeAll, afterAll, afterEach } from "bun:test";
 import { startProxy } from "./proxy";
+import { existsSync, unlinkSync } from "fs";
+import { join } from "path";
+import { homedir } from "os";
 
 const PROXY_PORT = 18910;
 let proxyServer: ReturnType<typeof Bun.serve>;
@@ -69,5 +72,53 @@ describe("CLI", () => {
   test("unknown command shows help", async () => {
     const { stdout } = await runCli(["foobar"]);
     expect(stdout).toContain("Usage:");
+  });
+});
+
+describe("daemon", () => {
+  const DAEMON_PORT = 18920;
+  const PID_FILE = join(homedir(), ".proxy-me", "pid");
+
+  afterEach(async () => {
+    // Clean up: stop daemon if running
+    try {
+      await runCli(["stop", "--port", String(DAEMON_PORT)]);
+    } catch {}
+  });
+
+  test("start launches background daemon and stop kills it", async () => {
+    const { stdout, exitCode } = await runCli(["start", "--port", String(DAEMON_PORT)]);
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain(`localhost:${DAEMON_PORT}`);
+    expect(stdout).toContain("pid:");
+
+    // Verify proxy is running
+    const res = await fetch(`http://localhost:${DAEMON_PORT}/__proxy/status`);
+    const data = await res.json();
+    expect(data).toEqual({ port: null, locked: false });
+
+    // Stop it
+    const { stdout: stopOut, exitCode: stopCode } = await runCli(["stop", "--port", String(DAEMON_PORT)]);
+    expect(stopCode).toBe(0);
+    expect(stopOut).toContain("stopped");
+
+    // Verify proxy is gone
+    try {
+      await fetch(`http://localhost:${DAEMON_PORT}/__proxy/status`);
+      expect(true).toBe(false); // should not reach
+    } catch {
+      // expected — connection refused
+    }
+  });
+
+  test("start detects already running proxy", async () => {
+    // Start once
+    const { exitCode: firstCode } = await runCli(["start", "--port", String(DAEMON_PORT)]);
+    expect(firstCode).toBe(0);
+
+    // Start again — should detect it
+    const { stdout, exitCode } = await runCli(["start", "--port", String(DAEMON_PORT)]);
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain("already running");
   });
 });

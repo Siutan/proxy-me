@@ -1,13 +1,22 @@
 import { parseArgs } from "util";
+import { join } from "path";
+import { homedir } from "os";
+import { mkdirSync, existsSync, readFileSync, writeFileSync, unlinkSync } from "fs";
+
+const STATE_DIR = join(homedir(), ".proxy-me");
+const PID_FILE = join(STATE_DIR, "pid");
+const LOG_FILE = join(STATE_DIR, "proxy.log");
 
 const HELP = `Usage: proxy-me <command> [options]
 
 Commands:
-  start [--port 5173]   Start the proxy server
+  start [--port 5173]   Start the proxy server (background daemon)
+  stop                  Stop the running proxy
   switch <target-port>  Switch proxy target to a different port
   status                Show current proxy target and lock state
   lock                  Lock the current target (reject switches)
   unlock                Unlock (allow switches again)
+  logs                  Tail the proxy log file
 
 Options:
   --port, -p  Proxy port (default: 5173)`;
@@ -26,6 +35,15 @@ function getArgs() {
   return { command, positionals, proxyPort };
 }
 
+async function isProxyRunning(proxyPort: number): Promise<boolean> {
+  try {
+    await fetch(`http://localhost:${proxyPort}/__proxy/status`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function controlRequest(proxyPort: number, path: string, method = "GET", body?: unknown): Promise<Response | null> {
   try {
     return await fetch(`http://localhost:${proxyPort}${path}`, {
@@ -39,15 +57,91 @@ async function controlRequest(proxyPort: number, path: string, method = "GET", b
   }
 }
 
+function ensureStateDir() {
+  if (!existsSync(STATE_DIR)) {
+    mkdirSync(STATE_DIR, { recursive: true });
+  }
+}
+
 async function main() {
   const { command, positionals, proxyPort } = getArgs();
 
   switch (command) {
     case "start": {
+      if (await isProxyRunning(proxyPort)) {
+        console.log(`proxy-me is already running on port ${proxyPort}.`);
+        process.exit(0);
+      }
+
+      ensureStateDir();
+
+      // Use a shell redirect to pipe stdout/stderr to log file
+      const child = Bun.spawn({
+        cmd: ["sh", "-c", `exec bun run "${join(import.meta.dir, "cli.ts")}" _serve --port ${proxyPort} >> "${LOG_FILE}" 2>&1`],
+        stdio: ["ignore", "ignore", "ignore"],
+        detached: true,
+      });
+
+      child.unref();
+
+      writeFileSync(PID_FILE, String(child.pid));
+
+      // Poll for the proxy to come up
+      let ready = false;
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        if (await isProxyRunning(proxyPort)) {
+          ready = true;
+          break;
+        }
+      }
+
+      if (ready) {
+        console.log(`proxy-me started on http://localhost:${proxyPort} (pid: ${child.pid})`);
+        console.log(`Logs: ${LOG_FILE}`);
+      } else {
+        console.log("proxy-me failed to start. Check logs:");
+        console.log(`  proxy-me logs`);
+        process.exit(1);
+      }
+      break;
+    }
+
+    case "_serve": {
       const { startProxy } = await import("./proxy");
       const server = startProxy(proxyPort);
       console.log(`proxy-me listening on http://localhost:${server.port}`);
-      console.log(`No target set. Run 'proxy-me switch <port>' to start proxying.`);
+      break;
+    }
+
+    case "stop": {
+      if (!existsSync(PID_FILE)) {
+        console.log("proxy-me is not running (no PID file found).");
+        process.exit(1);
+      }
+
+      const pid = parseInt(readFileSync(PID_FILE, "utf-8").trim());
+      try {
+        process.kill(pid);
+        unlinkSync(PID_FILE);
+        console.log(`proxy-me stopped (pid: ${pid}).`);
+      } catch {
+        unlinkSync(PID_FILE);
+        console.log(`proxy-me process ${pid} not found. Cleaned up PID file.`);
+      }
+      break;
+    }
+
+    case "logs": {
+      if (!existsSync(LOG_FILE)) {
+        console.log("No log file found. Start proxy-me first.");
+        process.exit(1);
+      }
+      const proc = Bun.spawn(["tail", "-f", LOG_FILE], {
+        stdout: "inherit",
+        stderr: "inherit",
+      });
+      await proc.exited;
       break;
     }
 
