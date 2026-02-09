@@ -1,7 +1,7 @@
 import { parseArgs } from "util";
 import { join } from "path";
 import { homedir } from "os";
-import { mkdirSync, existsSync, readFileSync, writeFileSync, unlinkSync } from "fs";
+import { mkdirSync, existsSync, readFileSync, writeFileSync, unlinkSync, appendFileSync } from "fs";
 
 const STATE_DIR = join(homedir(), ".proxy-me");
 const PID_FILE = join(STATE_DIR, "pid");
@@ -124,6 +124,7 @@ async function main() {
       try {
         process.kill(pid);
         unlinkSync(PID_FILE);
+        appendFileSync(LOG_FILE, `stopped (pid: ${pid})\n`);
         console.log(`proxy-me stopped (pid: ${pid}).`);
       } catch {
         unlinkSync(PID_FILE);

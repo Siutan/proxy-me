@@ -80,19 +80,23 @@ async function handleControlAPI(pathname: string, req: Request, state: ProxyStat
       return json(body, 423);
     }
     const { port } = await req.json();
+    const prev = state.targetPort;
     state.targetPort = port;
+    console.log(`switch: ${prev ?? "none"} → ${port}`);
     const body: SwitchResponse = { ok: true, port };
     return json(body);
   }
 
   if (pathname === "/__proxy/lock" && req.method === "POST") {
     state.locked = true;
+    console.log(`locked on port ${state.targetPort}`);
     const body: LockResponse = { ok: true, locked: true };
     return json(body);
   }
 
   if (pathname === "/__proxy/unlock" && req.method === "POST") {
     state.locked = false;
+    console.log(`unlocked`);
     const body: LockResponse = { ok: true, locked: false };
     return json(body);
   }
