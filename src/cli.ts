@@ -12,6 +12,7 @@ const HELP = `Usage: proxy-me <command> [options]
 Commands:
   start [--port 5173]      Start the proxy server (background daemon)
   stop                     Stop the running proxy
+  tui                      Launch interactive dashboard
   switch <target-port>     Switch proxy target to a different port
   status                   Show current proxy target and lock state
   lock                     Lock the current target (reject switches)
@@ -145,6 +146,12 @@ async function main() {
         stderr: "inherit",
       });
       await proc.exited;
+      break;
+    }
+
+    case "tui": {
+      const { startTUI } = await import("./tui");
+      await startTUI(proxyPort);
       break;
     }
 
