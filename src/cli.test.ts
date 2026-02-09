@@ -95,7 +95,8 @@ describe("daemon", () => {
     // Verify proxy is running
     const res = await fetch(`http://localhost:${DAEMON_PORT}/__proxy/status`);
     const data = await res.json();
-    expect(data).toEqual({ port: null, locked: false });
+    expect(data.port).toBe(null);
+    expect(data.locked).toBe(false);
 
     // Stop it
     const { stdout: stopOut, exitCode: stopCode } = await runCli(["stop", "--port", String(DAEMON_PORT)]);

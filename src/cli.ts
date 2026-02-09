@@ -17,6 +17,7 @@ Commands:
   lock                  Lock the current target (reject switches)
   unlock                Unlock (allow switches again)
   logs                  Tail the proxy log file
+  worktrees             List git worktrees and their detected ports
 
 Options:
   --port, -p  Proxy port (default: 5173)`;
@@ -167,12 +168,30 @@ async function main() {
       const res = await controlRequest(proxyPort, "/__proxy/status");
       if (!res) return;
       const data = await res.json();
+
       if (data.port === null) {
         console.log(`No target set. Run 'proxy-me switch <port>' to start proxying.`);
       } else {
         console.log(`Proxying localhost:${proxyPort} → localhost:${data.port}`);
       }
-      if (data.locked) console.log("Target is locked.");
+
+      if (data.locked) console.log("Locked: yes");
+
+      const uptimeSec = Math.floor(data.uptime / 1000);
+      const hours = Math.floor(uptimeSec / 3600);
+      const mins = Math.floor((uptimeSec % 3600) / 60);
+      const secs = uptimeSec % 60;
+      const uptimeStr = hours > 0 ? `${hours}h ${mins}m ${secs}s` : mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+
+      console.log(`Uptime: ${uptimeStr}`);
+      console.log(`Requests: ${data.requestCount} (${data.errorCount} errors)`);
+
+      if (data.lastRequestTime) {
+        const lastReqSec = Math.floor((Date.now() - data.lastRequestTime) / 1000);
+        console.log(`Last request: ${lastReqSec}s ago`);
+      } else {
+        console.log(`Last request: never`);
+      }
       break;
     }
 
@@ -187,6 +206,23 @@ async function main() {
       const res = await controlRequest(proxyPort, "/__proxy/unlock", "POST");
       if (!res) return;
       console.log("Unlocked. Target can be changed with 'proxy-me switch'.");
+      break;
+    }
+
+    case "worktrees": {
+      const res = await controlRequest(proxyPort, "/__proxy/worktrees");
+      if (!res) return;
+      const worktrees = await res.json();
+
+      if (worktrees.length === 0) {
+        console.log("No git worktrees found.");
+      } else {
+        console.log("Git worktrees:");
+        for (const wt of worktrees) {
+          const portInfo = wt.port ? ` (port: ${wt.port})` : "";
+          console.log(`  ${wt.branch.padEnd(20)} ${wt.path}${portInfo}`);
+        }
+      }
       break;
     }
 

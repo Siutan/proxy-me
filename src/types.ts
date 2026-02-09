@@ -1,11 +1,19 @@
 export interface ProxyState {
   targetPort: number | null;
   locked: boolean;
+  startTime: number;
+  requestCount: number;
+  errorCount: number;
+  lastRequestTime: number | null;
 }
 
 export interface StatusResponse {
   port: number | null;
   locked: boolean;
+  uptime: number;
+  requestCount: number;
+  errorCount: number;
+  lastRequestTime: number | null;
 }
 
 export interface SwitchResponse {
@@ -18,4 +26,10 @@ export interface SwitchResponse {
 export interface LockResponse {
   ok: boolean;
   locked: boolean;
+}
+
+export interface Worktree {
+  path: string;
+  branch: string;
+  port?: number;
 }

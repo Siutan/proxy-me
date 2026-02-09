@@ -32,7 +32,12 @@ describe("control API", () => {
   test("status returns no target initially", async () => {
     const res = await fetch(`http://localhost:${PROXY_PORT}/__proxy/status`);
     const data = await res.json();
-    expect(data).toEqual({ port: null, locked: false });
+    expect(data.port).toBe(null);
+    expect(data.locked).toBe(false);
+    expect(data.requestCount).toBe(0);
+    expect(data.errorCount).toBe(0);
+    expect(data.lastRequestTime).toBe(null);
+    expect(data.uptime).toBeGreaterThan(0);
   });
 
   test("switch sets target port", async () => {
@@ -48,7 +53,8 @@ describe("control API", () => {
   test("status reflects new target", async () => {
     const res = await fetch(`http://localhost:${PROXY_PORT}/__proxy/status`);
     const data = await res.json();
-    expect(data).toEqual({ port: BACKEND_PORT, locked: false });
+    expect(data.port).toBe(BACKEND_PORT);
+    expect(data.locked).toBe(false);
   });
 });
 
@@ -124,6 +130,20 @@ describe("HTTP proxying", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ port: BACKEND_PORT }),
     });
+  });
+
+  test("tracks request metrics", async () => {
+    const statusBefore = await fetch(`http://localhost:${PROXY_PORT}/__proxy/status`);
+    const dataBefore = await statusBefore.json();
+
+    // Make a request
+    await fetch(`http://localhost:${PROXY_PORT}/test`);
+
+    const statusAfter = await fetch(`http://localhost:${PROXY_PORT}/__proxy/status`);
+    const dataAfter = await statusAfter.json();
+
+    expect(dataAfter.requestCount).toBe(dataBefore.requestCount + 1);
+    expect(dataAfter.lastRequestTime).toBeGreaterThan(0);
   });
 });
 

@@ -1,9 +1,14 @@
 import type { ProxyState, StatusResponse, SwitchResponse, LockResponse } from "./types";
+import { listWorktreesWithPorts } from "./worktree";
 
 export function startProxy(port: number) {
   const state: ProxyState = {
     targetPort: null,
     locked: false,
+    startTime: Date.now(),
+    requestCount: 0,
+    errorCount: 0,
+    lastRequestTime: null,
   };
 
   const server = Bun.serve({
@@ -66,7 +71,14 @@ async function handleControlAPI(pathname: string, req: Request, state: ProxyStat
     });
 
   if (pathname === "/__proxy/status" && req.method === "GET") {
-    const body: StatusResponse = { port: state.targetPort, locked: state.locked };
+    const body: StatusResponse = {
+      port: state.targetPort,
+      locked: state.locked,
+      uptime: Date.now() - state.startTime,
+      requestCount: state.requestCount,
+      errorCount: state.errorCount,
+      lastRequestTime: state.lastRequestTime,
+    };
     return json(body);
   }
 
@@ -101,11 +113,20 @@ async function handleControlAPI(pathname: string, req: Request, state: ProxyStat
     return json(body);
   }
 
+  if (pathname === "/__proxy/worktrees" && req.method === "GET") {
+    const worktrees = await listWorktreesWithPorts();
+    return json(worktrees);
+  }
+
   return new Response("Not found", { status: 404 });
 }
 
 async function handleProxy(req: Request, url: URL, state: ProxyState): Promise<Response> {
+  state.requestCount++;
+  state.lastRequestTime = Date.now();
+
   if (state.targetPort === null) {
+    state.errorCount++;
     return new Response("No target configured. Run 'proxy-me switch <port>' to set a target.", { status: 502 });
   }
 
@@ -118,6 +139,7 @@ async function handleProxy(req: Request, url: URL, state: ProxyState): Promise<R
       body: req.body,
     });
   } catch {
+    state.errorCount++;
     return new Response(`Target port ${state.targetPort} is not responding.`, { status: 502 });
   }
 }
