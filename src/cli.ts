@@ -10,14 +10,15 @@ const LOG_FILE = join(STATE_DIR, "proxy.log");
 const HELP = `Usage: proxy-me <command> [options]
 
 Commands:
-  start [--port 5173]   Start the proxy server (background daemon)
-  stop                  Stop the running proxy
-  switch <target-port>  Switch proxy target to a different port
-  status                Show current proxy target and lock state
-  lock                  Lock the current target (reject switches)
-  unlock                Unlock (allow switches again)
-  logs                  Tail the proxy log file
-  worktrees             List git worktrees and their detected ports
+  start [--port 5173]      Start the proxy server (background daemon)
+  stop                     Stop the running proxy
+  switch <target-port>     Switch proxy target to a different port
+  status                   Show current proxy target and lock state
+  lock                     Lock the current target (reject switches)
+  unlock                   Unlock (allow switches again)
+  logs                     Tail the proxy log file
+  worktrees                List git worktrees and their detected ports
+  register-port <port>     Register current directory's dev server port
 
 Options:
   --port, -p  Proxy port (default: 5173)`;
@@ -223,6 +224,19 @@ async function main() {
           console.log(`  ${wt.branch.padEnd(20)} ${wt.path}${portInfo}`);
         }
       }
+      break;
+    }
+
+    case "register-port": {
+      const port = parseInt(positionals[1]);
+      if (isNaN(port)) {
+        console.log("Usage: proxy-me register-port <port>");
+        process.exit(1);
+      }
+      const portFile = join(process.cwd(), ".proxy-me-port");
+      writeFileSync(portFile, String(port));
+      console.log(`Registered port ${port} in ${process.cwd()}`);
+      console.log(`Worktree discovery will now find this port.`);
       break;
     }
 

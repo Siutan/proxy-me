@@ -1,5 +1,19 @@
-import type { ProxyState, StatusResponse, SwitchResponse, LockResponse } from "./types";
+import type { ProxyState, StatusResponse, SwitchResponse, LockResponse, ActivityEvent } from "./types";
 import { listWorktreesWithPorts } from "./worktree";
+
+const MAX_ACTIVITY_LOG_SIZE = 100;
+
+function addActivity(state: ProxyState, type: ActivityEvent["type"], message: string, metadata?: Record<string, unknown>) {
+  state.activityLog.push({
+    timestamp: Date.now(),
+    type,
+    message,
+    metadata,
+  });
+  if (state.activityLog.length > MAX_ACTIVITY_LOG_SIZE) {
+    state.activityLog.shift();
+  }
+}
 
 export function startProxy(port: number) {
   const state: ProxyState = {
@@ -9,7 +23,10 @@ export function startProxy(port: number) {
     requestCount: 0,
     errorCount: 0,
     lastRequestTime: null,
+    activityLog: [],
   };
+
+  addActivity(state, "start", `Proxy started on port ${port}`);
 
   const server = Bun.serve({
     port,
@@ -94,21 +111,27 @@ async function handleControlAPI(pathname: string, req: Request, state: ProxyStat
     const { port } = await req.json();
     const prev = state.targetPort;
     state.targetPort = port;
-    console.log(`switch: ${prev ?? "none"} → ${port}`);
+    const message = `switch: ${prev ?? "none"} → ${port}`;
+    console.log(message);
+    addActivity(state, "switch", message, { from: prev, to: port });
     const body: SwitchResponse = { ok: true, port };
     return json(body);
   }
 
   if (pathname === "/__proxy/lock" && req.method === "POST") {
     state.locked = true;
-    console.log(`locked on port ${state.targetPort}`);
+    const message = `locked on port ${state.targetPort}`;
+    console.log(message);
+    addActivity(state, "lock", message, { port: state.targetPort });
     const body: LockResponse = { ok: true, locked: true };
     return json(body);
   }
 
   if (pathname === "/__proxy/unlock" && req.method === "POST") {
     state.locked = false;
-    console.log(`unlocked`);
+    const message = `unlocked`;
+    console.log(message);
+    addActivity(state, "unlock", message);
     const body: LockResponse = { ok: true, locked: false };
     return json(body);
   }
@@ -116,6 +139,13 @@ async function handleControlAPI(pathname: string, req: Request, state: ProxyStat
   if (pathname === "/__proxy/worktrees" && req.method === "GET") {
     const worktrees = await listWorktreesWithPorts();
     return json(worktrees);
+  }
+
+  if (pathname === "/__proxy/activity" && req.method === "GET") {
+    const url = new URL(req.url);
+    const limit = parseInt(url.searchParams.get("limit") || "20");
+    const recent = state.activityLog.slice(-limit);
+    return json(recent);
   }
 
   return new Response("Not found", { status: 404 });
@@ -127,6 +157,7 @@ async function handleProxy(req: Request, url: URL, state: ProxyState): Promise<R
 
   if (state.targetPort === null) {
     state.errorCount++;
+    addActivity(state, "error", "Request rejected: no target configured");
     return new Response("No target configured. Run 'proxy-me switch <port>' to set a target.", { status: 502 });
   }
 
@@ -140,6 +171,7 @@ async function handleProxy(req: Request, url: URL, state: ProxyState): Promise<R
     });
   } catch {
     state.errorCount++;
+    addActivity(state, "error", `Target port ${state.targetPort} not responding`, { port: state.targetPort });
     return new Response(`Target port ${state.targetPort} is not responding.`, { status: 502 });
   }
 }

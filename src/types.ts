@@ -1,3 +1,10 @@
+export interface ActivityEvent {
+  timestamp: number;
+  type: "switch" | "lock" | "unlock" | "error" | "start";
+  message: string;
+  metadata?: Record<string, unknown>;
+}
+
 export interface ProxyState {
   targetPort: number | null;
   locked: boolean;
@@ -5,6 +12,7 @@ export interface ProxyState {
   requestCount: number;
   errorCount: number;
   lastRequestTime: number | null;
+  activityLog: ActivityEvent[];
 }
 
 export interface StatusResponse {
