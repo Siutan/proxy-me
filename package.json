@@ -1,7 +1,15 @@
 {
   "name": "proxy-me",
+  "version": "0.1.0",
   "module": "index.ts",
   "type": "module",
+  "bin": {
+    "proxy-me": "index.ts"
+  },
+  "scripts": {
+    "start": "bun run index.ts start",
+    "test": "bun test"
+  },
   "private": true,
   "devDependencies": {
     "@types/bun": "latest"
